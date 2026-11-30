@@ -1,0 +1,12 @@
+{
+  "name": "reading-list-server",
+  "version": "1.0.0",
+  "description": "REST API for the Reading List application (Express 5, in-memory data).",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "license": "ISC"
+}
