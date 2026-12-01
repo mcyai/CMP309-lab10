@@ -24,6 +24,43 @@ export async function getAll() {
   return books;
 }
 
+const compareBy = {
+  title: (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }),
+  author: (a, b) => a.author.localeCompare(b.author, 'en', { sensitivity: 'base' }),
+  year: (a, b) => a.year - b.year,
+  rating: (a, b) => a.rating - b.rating,
+};
+
+// Filters, sorts and pages a copy of the books. The stored array is never sorted.
+// options: { genre, read, q, sort, order, limit, page } (already validated)
+export async function list({ genre, read, q, sort, order, limit, page }) {
+  await delay();
+
+  const filtered = books.filter(
+    (book) =>
+      (genre === undefined || book.genre === genre) &&
+      (read === undefined || book.read === read) &&
+      (q === undefined ||
+        book.title.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q)),
+  );
+
+  const direction = order === 'desc' ? -1 : 1;
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === 'rating') {
+      // Books without a rating always go last, in both directions.
+      if (a.rating === null && b.rating === null) return a.id - b.id;
+      if (a.rating === null) return 1;
+      if (b.rating === null) return -1;
+    }
+    const result = sort ? compareBy[sort](a, b) : a.id - b.id;
+    return result !== 0 ? direction * result : a.id - b.id;
+  });
+
+  const start = (page - 1) * limit;
+  return sorted.slice(start, start + limit);
+}
+
 export async function getById(id) {
   await delay();
   return books.find((book) => book.id === id) ?? null;

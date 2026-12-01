@@ -74,6 +74,55 @@ export function validateBook(input) {
   };
 }
 
+const QUERY_PARAMS = ['genre', 'read', 'q', 'sort', 'order', 'limit', 'page'];
+const SORT_FIELDS = ['title', 'author', 'year', 'rating'];
+
+// Validates the query options of GET /api/books and returns them with defaults.
+// Unknown parameters, repeated parameters and invalid values are all errors.
+export function validateListQuery(query) {
+  for (const [key, value] of Object.entries(query)) {
+    if (!QUERY_PARAMS.includes(key)) {
+      return { error: `Unknown query parameter "${key}". Allowed: ${QUERY_PARAMS.join(', ')}` };
+    }
+    if (typeof value !== 'string') {
+      return { error: `Query parameter "${key}" must be given only once` };
+    }
+  }
+
+  const { genre, read, q, sort, order = 'asc', limit = '50', page = '1' } = query;
+
+  if (genre !== undefined && !GENRES.includes(genre)) {
+    return { error: `"genre" must be one of: ${GENRES.join(', ')}` };
+  }
+  if (read !== undefined && read !== 'true' && read !== 'false') {
+    return { error: '"read" must be true or false' };
+  }
+  if (sort !== undefined && !SORT_FIELDS.includes(sort)) {
+    return { error: `"sort" must be one of: ${SORT_FIELDS.join(', ')}` };
+  }
+  if (order !== 'asc' && order !== 'desc') {
+    return { error: '"order" must be asc or desc' };
+  }
+  if (!/^\d+$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) {
+    return { error: '"limit" must be an integer from 1 to 50' };
+  }
+  if (!/^[1-9]\d*$/.test(page)) {
+    return { error: '"page" must be a positive integer' };
+  }
+
+  return {
+    value: {
+      genre,
+      read: read === undefined ? undefined : read === 'true',
+      q: q?.trim() ? q.trim().toLowerCase() : undefined,
+      sort,
+      order,
+      limit: Number(limit),
+      page: Number(page),
+    },
+  };
+}
+
 // For PATCH: copies only the known book fields that were sent onto the existing
 // book (as a new object). The caller must validate the merged result.
 export function mergeChanges(existing, changes) {

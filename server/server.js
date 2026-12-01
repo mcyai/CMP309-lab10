@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import * as store from './booksStore.js';
-import { parseId, validateBook, mergeChanges } from './validate.js';
+import { parseId, validateBook, mergeChanges, validateListQuery } from './validate.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -16,8 +16,14 @@ app.use(express.json());
 
 // ---------- Books routes ----------
 
+// Query options: genre, read, q, sort, order, limit, page (see validate.js).
 app.get('/api/books', async (req, res) => {
-  const books = await store.getAll();
+  const options = validateListQuery(req.query);
+  if (options.error) {
+    return res.status(400).json({ error: options.error });
+  }
+
+  const books = await store.list(options.value);
   res.json(books);
 });
 
