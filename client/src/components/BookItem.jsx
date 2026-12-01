@@ -1,4 +1,4 @@
-function BookItem({ book }) {
+function BookItem({ book, onEdit }) {
   return (
     <li className="book">
       <div className="book-main">
@@ -14,6 +14,11 @@ function BookItem({ book }) {
         <span className="rating">
           {book.rating === null ? 'No rating' : `${'★'.repeat(book.rating)}${'☆'.repeat(5 - book.rating)}`}
         </span>
+        <div className="book-actions">
+          <button type="button" className="button-secondary" onClick={() => onEdit(book)}>
+            Edit
+          </button>
+        </div>
       </div>
     </li>
   );
