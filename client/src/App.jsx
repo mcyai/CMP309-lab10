@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createBook, getBooks, replaceBook } from './api/books.js';
+import { createBook, deleteBook, getBooks, replaceBook, updateBook } from './api/books.js';
 import BookForm from './components/BookForm.jsx';
 import BookList from './components/BookList.jsx';
 import Filters from './components/Filters.jsx';
@@ -51,6 +51,20 @@ function App() {
     refresh();
   }
 
+  // PATCH: only the changed fields (read and/or rating).
+  async function handlePatch(id, changes) {
+    const saved = await updateBook(id, changes);
+    setBooks((current) => current.map((book) => (book.id === saved.id ? saved : book)));
+    refresh();
+  }
+
+  async function handleDelete(id) {
+    await deleteBook(id);
+    setBooks((current) => current.filter((book) => book.id !== id));
+    if (editingBook?.id === id) setEditingBook(null);
+    refresh();
+  }
+
   return (
     <main className="app">
       <h1>Reading List</h1>
@@ -71,7 +85,14 @@ function App() {
         onChange={setFilters}
         onReset={() => setFilters(INITIAL_FILTERS)}
       />
-      <BookList books={books} status={status} error={error} onEdit={setEditingBook} />
+      <BookList
+        books={books}
+        status={status}
+        error={error}
+        onEdit={setEditingBook}
+        onPatch={handlePatch}
+        onDelete={handleDelete}
+      />
     </main>
   );
 }
