@@ -16,6 +16,34 @@ app.use(express.json());
 
 // ---------- Books routes ----------
 
+// ---------- Statistics ----------
+
+// Computed from the current data on every request; never stored separately.
+app.get('/api/stats', async (req, res) => {
+  const books = await store.getAll();
+
+  const read = books.filter((book) => book.read).length;
+  const ratings = books.map((book) => book.rating).filter((rating) => rating !== null);
+  const averageRating =
+    ratings.length === 0
+      ? null
+      : Math.round((ratings.reduce((sum, r) => sum + r, 0) / ratings.length) * 10) / 10;
+
+  // Only genres that have at least one book appear.
+  const byGenre = books.reduce(
+    (counts, book) => ({ ...counts, [book.genre]: (counts[book.genre] ?? 0) + 1 }),
+    {},
+  );
+
+  res.json({
+    total: books.length,
+    read,
+    unread: books.length - read,
+    averageRating,
+    byGenre,
+  });
+});
+
 // Query options: genre, read, q, sort, order, limit, page (see validate.js).
 app.get('/api/books', async (req, res) => {
   const options = validateListQuery(req.query);
