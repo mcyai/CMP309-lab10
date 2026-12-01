@@ -161,6 +161,40 @@ app.delete('/api/books/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// Deliberately throws inside an async handler to prove the error middleware works.
+// Express 5 forwards the rejected promise to the error middleware by itself.
+app.get('/api/crash', async () => {
+  await store.getAll();
+  throw new Error('Deliberate crash for testing the error middleware');
+});
+
+// ---------- 404 fallback and error handling ----------
+
+// Any /api request that matched no route above. No '*' wildcard (Express 4 style).
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+// Error-handling middleware: four parameters, registered after all routes.
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  // express.json() could not parse the body.
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Malformed JSON in request body' });
+  }
+
+  // Other client errors raised by express.json(), e.g. a body that is too large.
+  if (err.expose && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.message });
+  }
+
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong' });
+});
+
 app.listen(PORT, () => {
   console.log(`Reading List API running on http://localhost:${PORT}`);
   console.log(`Allowed client origin: ${CLIENT_ORIGIN}`);
