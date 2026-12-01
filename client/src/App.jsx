@@ -3,6 +3,7 @@ import { createBook, deleteBook, getBooks, replaceBook, updateBook } from './api
 import BookForm from './components/BookForm.jsx';
 import BookList from './components/BookList.jsx';
 import Filters from './components/Filters.jsx';
+import StatsPanel from './components/StatsPanel.jsx';
 import { INITIAL_FILTERS } from './constants.js';
 
 function App() {
@@ -68,6 +69,8 @@ function App() {
   return (
     <main className="app">
       <h1>Reading List</h1>
+
+      <StatsPanel reloadKey={reloadKey} />
 
       {editingBook ? (
         <BookForm
