@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import * as store from './booksStore.js';
-import { parseId, validateBook } from './validate.js';
+import { parseId, validateBook, mergeChanges } from './validate.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -50,6 +50,81 @@ app.post('/api/books', async (req, res) => {
 
   const book = await store.create(result.value);
   res.status(201).location(`/api/books/${book.id}`).json(book);
+});
+
+// PUT replaces the whole book: the body must be a complete, valid book.
+app.put('/api/books/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id.error) {
+    return res.status(400).json({ error: id.error });
+  }
+
+  const result = validateBook(req.body);
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+
+  if (!(await store.getById(id.value))) {
+    return res.status(404).json({ error: `Book with id ${id.value} not found` });
+  }
+
+  const { title, author } = result.value;
+  if (await store.isDuplicate(title, author, id.value)) {
+    return res
+      .status(409)
+      .json({ error: `A book titled "${title}" by ${author} already exists` });
+  }
+
+  const book = await store.replace(id.value, result.value);
+  res.json(book);
+});
+
+// PATCH changes only the fields sent; the merged book must still be valid.
+app.patch('/api/books/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id.error) {
+    return res.status(400).json({ error: id.error });
+  }
+
+  const existing = await store.getById(id.value);
+  if (!existing) {
+    return res.status(404).json({ error: `Book with id ${id.value} not found` });
+  }
+
+  const merged = mergeChanges(existing, req.body);
+  if (merged.error) {
+    return res.status(400).json({ error: merged.error });
+  }
+
+  const result = validateBook(merged.value);
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+
+  const { title, author } = result.value;
+  if (await store.isDuplicate(title, author, id.value)) {
+    return res
+      .status(409)
+      .json({ error: `A book titled "${title}" by ${author} already exists` });
+  }
+
+  const book = await store.replace(id.value, result.value);
+  res.json(book);
+});
+
+app.delete('/api/books/:id', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id.error) {
+    return res.status(400).json({ error: id.error });
+  }
+
+  const removed = await store.remove(id.value);
+  if (!removed) {
+    return res.status(404).json({ error: `Book with id ${id.value} not found` });
+  }
+
+  // 204 No Content: end the response without a body.
+  res.status(204).end();
 });
 
 app.listen(PORT, () => {
