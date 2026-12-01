@@ -2,7 +2,8 @@ import BookItem from './BookItem.jsx';
 
 // Shows the loading, error and empty states, or the list of books.
 function BookList({ books, status, error }) {
-  if (status === 'loading') {
+  // First load: nothing to show yet.
+  if (status === 'loading' && books.length === 0) {
     return <p className="state">Loading books…</p>;
   }
 
@@ -18,12 +19,18 @@ function BookList({ books, status, error }) {
     return <p className="state">No books found.</p>;
   }
 
+  // Later loads keep the previous list visible (dimmed) until the new one arrives.
+  const loading = status === 'loading';
+
   return (
-    <ul className="book-list">
-      {books.map((book) => (
-        <BookItem key={book.id} book={book} />
-      ))}
-    </ul>
+    <>
+      {loading && <p className="state-inline">Loading…</p>}
+      <ul className={loading ? 'book-list is-loading' : 'book-list'} aria-busy={loading}>
+        {books.map((book) => (
+          <BookItem key={book.id} book={book} />
+        ))}
+      </ul>
+    </>
   );
 }
 
