@@ -5,6 +5,7 @@ import Book, { GENRES } from './models/Book.js';
 import Author from './models/Author.js';
 import './config.js'; // checks JWT_SECRET and exits before the server starts if it is weak
 import { requestLogger } from './middleware/requestLogger.js';
+import { validateId, isValidId } from './middleware/validateId.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -55,12 +56,6 @@ const route = (handler) => async (req, res, next) => {
   }
 };
 
-// A well-formed id is exactly 24 hexadecimal characters.
-const isValidId = (id) => mongoose.isObjectIdOrHexString(id);
-
-const sendInvalidId = (res, id) =>
-  res.status(400).json({ error: `Invalid id "${id}": the id must be a 24-character hexadecimal string` });
-
 // Returns an error message when the value is not the id of an existing author.
 async function checkAuthor(value) {
   if (typeof value !== 'string' || !isValidId(value)) {
@@ -103,8 +98,7 @@ app.get('/api/authors', route(async (req, res) => {
   res.json(authors);
 }));
 
-app.get('/api/authors/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.get('/api/authors/:id', validateId, route(async (req, res) => {
 
   const author = await Author.findById(req.params.id);
   if (!author) {
@@ -121,8 +115,7 @@ app.post('/api/authors', route(async (req, res) => {
 }));
 
 // PATCH: find -> change -> save(), so the whole author is validated by Mongoose.
-app.patch('/api/authors/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.patch('/api/authors/:id', validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
   const author = await Author.findById(req.params.id);
@@ -136,8 +129,7 @@ app.patch('/api/authors/:id', route(async (req, res) => {
 }));
 
 // Referential integrity is protected here: MongoDB would happily delete the author.
-app.delete('/api/authors/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.delete('/api/authors/:id', validateId, route(async (req, res) => {
 
   const author = await Author.findById(req.params.id);
   if (!author) {
@@ -264,8 +256,7 @@ app.get('/api/books', route(async (req, res) => {
   res.set('X-Total-Count', String(total)).json(books);
 }));
 
-app.get('/api/books/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.get('/api/books/:id', validateId, route(async (req, res) => {
 
   const book = await Book.findById(req.params.id).populate('author', 'name');
   if (!book) {
@@ -289,8 +280,7 @@ app.post('/api/books', route(async (req, res) => {
 }));
 
 // PUT replaces the whole book: omitted optional fields return to their defaults.
-app.put('/api/books/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.put('/api/books/:id', validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
   const book = await Book.findById(req.params.id);
@@ -319,8 +309,7 @@ app.put('/api/books/:id', route(async (req, res) => {
 }));
 
 // PATCH changes only the fields sent; find -> change -> save() validates the whole book.
-app.patch('/api/books/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.patch('/api/books/:id', validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
   const book = await Book.findById(req.params.id);
@@ -340,8 +329,7 @@ app.patch('/api/books/:id', route(async (req, res) => {
   res.json(book);
 }));
 
-app.delete('/api/books/:id', route(async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+app.delete('/api/books/:id', validateId, route(async (req, res) => {
 
   const book = await Book.findByIdAndDelete(req.params.id);
   if (!book) {
