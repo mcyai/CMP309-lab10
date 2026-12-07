@@ -2,7 +2,7 @@ import { GENRES, SORT_FIELDS } from '../constants.js';
 
 // Search, filter and sort controls. Every change is sent to the server as
 // query parameters by App; nothing is filtered or sorted in the browser.
-function Filters({ filters, onChange, onReset }) {
+function Filters({ filters, authors, onChange, onReset }) {
   // Build a new filters object instead of changing the old one.
   const update = (field) => (event) => onChange({ ...filters, [field]: event.target.value });
 
@@ -12,7 +12,7 @@ function Filters({ filters, onChange, onReset }) {
         <span>Search</span>
         <input
           type="search"
-          placeholder="Title or author"
+          placeholder="Title"
           value={filters.q}
           onChange={update('q')}
         />
@@ -31,6 +31,23 @@ function Filters({ filters, onChange, onReset }) {
       </label>
 
       <label className="field">
+        <span>Author</span>
+        <select value={filters.author} onChange={update('author')}>
+          <option value="">All authors</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>
+              {author.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="field">
+        <span>Tag</span>
+        <input type="search" placeholder="e.g. classic" value={filters.tag} onChange={update('tag')} />
+      </label>
+
+      <label className="field">
         <span>Status</span>
         <select value={filters.read} onChange={update('read')}>
           <option value="">All</option>
@@ -42,7 +59,7 @@ function Filters({ filters, onChange, onReset }) {
       <label className="field">
         <span>Sort by</span>
         <select value={filters.sort} onChange={update('sort')}>
-          <option value="">Default (id)</option>
+          <option value="">Default (oldest first)</option>
           {SORT_FIELDS.map((field) => (
             <option key={field} value={field}>
               {field}

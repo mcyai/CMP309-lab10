@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { GENRES } from '../constants.js';
+import ErrorMessage from './ErrorMessage.jsx';
 
-const EMPTY_FORM = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '' };
+const EMPTY_FORM = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '', tags: '' };
 
 // Form values are kept as strings (what the inputs give us) and converted
 // to the API's types only when the form is submitted.
@@ -9,11 +10,12 @@ function toFormValues(book) {
   if (!book) return EMPTY_FORM;
   return {
     title: book.title,
-    author: book.author,
+    author: book.author.id,
     year: String(book.year),
     genre: book.genre,
     read: book.read,
     rating: book.rating === null ? '' : String(book.rating),
+    tags: book.tags.join(', '),
   };
 }
 
@@ -25,15 +27,20 @@ function toBookBody(values) {
     genre: values.genre,
     read: values.read,
     rating: values.read && values.rating !== '' ? Number(values.rating) : null,
+    // Comma-separated input: "classic, adventure" -> ["classic", "adventure"]
+    tags: values.tags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter((tag) => tag !== ''),
   };
 }
 
 // Used both to add a book (book = null) and to edit one (PUT with the full book).
 // onSubmit must return a promise; the server's error message is shown if it fails.
-function BookForm({ book, onSubmit, onCancel }) {
+function BookForm({ book, authors, onSubmit, onCancel }) {
   const [values, setValues] = useState(() => toFormValues(book));
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
 
   const isEdit = book !== null;
 
@@ -42,12 +49,12 @@ function BookForm({ book, onSubmit, onCancel }) {
   async function handleSubmit(event) {
     event.preventDefault();
     setSubmitting(true);
-    setError('');
+    setError(null);
     try {
       await onSubmit(toBookBody(values));
       if (!isEdit) setValues(EMPTY_FORM);
     } catch (err) {
-      setError(err.message); // message from the server, e.g. duplicate or invalid year
+      setError(err); // the server's message and details, e.g. duplicate or invalid year
     } finally {
       setSubmitting(false);
     }
@@ -65,7 +72,14 @@ function BookForm({ book, onSubmit, onCancel }) {
 
         <label className="field">
           <span>Author</span>
-          <input value={values.author} onChange={(e) => setField('author', e.target.value)} required />
+          <select value={values.author} onChange={(e) => setField('author', e.target.value)} required>
+            <option value="">Select an author</option>
+            {authors.map((author) => (
+              <option key={author.id} value={author.id}>
+                {author.name}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="field">
@@ -113,13 +127,14 @@ function BookForm({ book, onSubmit, onCancel }) {
             ))}
           </select>
         </label>
+
+        <label className="field">
+          <span>Tags (comma-separated, up to 5)</span>
+          <input value={values.tags} onChange={(e) => setField('tags', e.target.value)} />
+        </label>
       </div>
 
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorMessage error={error} />
 
       <div className="form-actions">
         <button type="submit" className="button-primary" disabled={submitting}>
