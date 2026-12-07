@@ -22,6 +22,14 @@ const bookSchema = new mongoose.Schema(
       required: [true, '"author" is required'],
       cast: '"author" must be a valid author id',
     },
+    // The user who owns the book. The server sets it from the authenticated user; a value
+    // sent by a client is never used.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, '"owner" is required'],
+      cast: '"owner" must be a valid user id',
+    },
     year: {
       type: Number,
       required: [true, '"year" is required'],
@@ -88,8 +96,9 @@ bookSchema.pre('validate', function () {
   }
 });
 
-// The same title (case-insensitive) and the same author may exist only once.
-// Enforced by the database: a duplicate insert fails with error code 11000.
-bookSchema.index({ title: 1, author: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+// One user may own a given title (case-insensitive) by a given author only once, but two
+// different users may both have it. Enforced by the database: a duplicate insert fails with
+// error code 11000. Owner comes first so it also serves "all books of this user" queries.
+bookSchema.index({ owner: 1, title: 1, author: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 
 export default mongoose.model('Book', bookSchema);
