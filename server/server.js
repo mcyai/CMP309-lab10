@@ -130,6 +130,55 @@ app.patch('/api/authors/:id', route(async (req, res) => {
   res.json(author);
 }));
 
+// Referential integrity is protected here: MongoDB would happily delete the author.
+app.delete('/api/authors/:id', route(async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+
+  const author = await Author.findById(req.params.id);
+  if (!author) {
+    return res.status(404).json({ error: `Author with id ${req.params.id} not found` });
+  }
+
+  const bookCount = await Book.countDocuments({ author: author._id });
+  if (bookCount > 0) {
+    return res.status(409).json({
+      error: `Author "${author.name}" still has ${bookCount} book(s); delete or change them first`,
+    });
+  }
+
+  await author.deleteOne();
+  res.status(204).end();
+}));
+
+// ---------- Statistics ----------
+
+// Computed from the database on every request with the aggregation pipeline.
+app.get('/api/stats', route(async (req, res) => {
+  const [totals, genres] = await Promise.all([
+    Book.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          read: { $sum: { $cond: ['$read', 1, 0] } },
+          averageRating: { $avg: '$rating' },
+        },
+      },
+    ]),
+    Book.aggregate([{ $group: { _id: '$genre', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+  ]);
+
+  const { total = 0, read = 0, averageRating = null } = totals[0] ?? {};
+
+  res.json({
+    total,
+    read,
+    unread: total - read,
+    averageRating: averageRating === null ? null : Math.round(averageRating * 10) / 10,
+    byGenre: Object.fromEntries(genres.map(({ _id, count }) => [_id, count])),
+  });
+}));
+
 // ---------- Books ----------
 
 const QUERY_PARAMS = ['genre', 'read', 'author', 'tag', 'q', 'sort', 'order', 'limit', 'page'];
