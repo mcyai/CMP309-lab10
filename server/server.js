@@ -3,6 +3,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import Book, { GENRES } from './models/Book.js';
 import Author from './models/Author.js';
+import './config.js'; // checks JWT_SECRET and exits before the server starts if it is weak
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
