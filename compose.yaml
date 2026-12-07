@@ -1,0 +1,15 @@
+# Local MongoDB for the Reading List API: `docker compose up -d`
+name: readinglist
+services:
+  mongo:
+    image: mongo:8
+    container_name: readinglist-mongo
+    ports:
+      # Published to this computer only, not to the network.
+      - "127.0.0.1:27017:27017"
+    volumes:
+      # Named volume: the data survives `docker compose down`, but not `down -v`.
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:
