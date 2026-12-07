@@ -59,6 +59,18 @@ const isValidId = (id) => mongoose.isObjectIdOrHexString(id);
 const sendInvalidId = (res, id) =>
   res.status(400).json({ error: `Invalid id "${id}": the id must be a 24-character hexadecimal string` });
 
+// Returns an error message when the value is not the id of an existing author.
+async function checkAuthor(value) {
+  if (typeof value !== 'string' || !isValidId(value)) {
+    return '"author" must be the id of an existing author';
+  }
+  if (!(await Author.exists({ _id: value }))) {
+    return `Author with id ${value} does not exist`;
+  }
+  return null;
+}
+
+const BOOK_FIELDS = ['title', 'author', 'year', 'genre', 'read', 'rating', 'tags'];
 const AUTHOR_FIELDS = ['name', 'born'];
 
 // Copies only the known fields that were sent (unknown fields and any "id" are ignored).
@@ -115,6 +127,101 @@ app.patch('/api/authors/:id', route(async (req, res) => {
   author.set(pick(req.body, AUTHOR_FIELDS));
   await author.save();
   res.json(author);
+}));
+
+// ---------- Books ----------
+
+app.get('/api/books', route(async (req, res) => {
+  const books = await Book.find().sort({ createdAt: 1, _id: 1 }).populate('author', 'name');
+  res.json(books);
+}));
+
+app.get('/api/books/:id', route(async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+
+  const book = await Book.findById(req.params.id).populate('author', 'name');
+  if (!book) {
+    return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
+  }
+  res.json(book);
+}));
+
+app.post('/api/books', route(async (req, res) => {
+  if (!isPlainObject(req.body)) return sendBodyError(res);
+
+  const data = pick(req.body, BOOK_FIELDS);
+  if (data.author !== undefined) {
+    const authorError = await checkAuthor(data.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+  }
+
+  const book = await Book.create(data);
+  await book.populate('author', 'name');
+  res.status(201).location(`/api/books/${book.id}`).json(book);
+}));
+
+// PUT replaces the whole book: omitted optional fields return to their defaults.
+app.put('/api/books/:id', route(async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+  if (!isPlainObject(req.body)) return sendBodyError(res);
+
+  const book = await Book.findById(req.params.id);
+  if (!book) {
+    return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
+  }
+
+  const data = pick(req.body, BOOK_FIELDS);
+  if (data.author !== undefined) {
+    const authorError = await checkAuthor(data.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+  }
+
+  book.set({
+    title: data.title,
+    author: data.author,
+    year: data.year,
+    genre: data.genre ?? 'other',
+    read: data.read ?? false,
+    rating: data.rating ?? null,
+    tags: data.tags ?? [],
+  });
+  await book.save();
+  await book.populate('author', 'name');
+  res.json(book);
+}));
+
+// PATCH changes only the fields sent; find -> change -> save() validates the whole book.
+app.patch('/api/books/:id', route(async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+  if (!isPlainObject(req.body)) return sendBodyError(res);
+
+  const book = await Book.findById(req.params.id);
+  if (!book) {
+    return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
+  }
+
+  const changes = pick(req.body, BOOK_FIELDS);
+  if (changes.author !== undefined) {
+    const authorError = await checkAuthor(changes.author);
+    if (authorError) return res.status(400).json({ error: authorError });
+  }
+
+  book.set(changes);
+  await book.save();
+  await book.populate('author', 'name');
+  res.json(book);
+}));
+
+app.delete('/api/books/:id', route(async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res, req.params.id);
+
+  const book = await Book.findByIdAndDelete(req.params.id);
+  if (!book) {
+    return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
+  }
+
+  // 204 No Content: end the response without a body.
+  res.status(204).end();
 }));
 
 // Deliberately throws inside an async handler to prove the error middleware works.
