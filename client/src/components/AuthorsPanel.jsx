@@ -1,0 +1,98 @@
+import { useState } from 'react';
+import ErrorMessage from './ErrorMessage.jsx';
+
+const EMPTY_FORM = { name: '', born: '' };
+
+// Lists the authors, adds a new one and deletes one. onCreate and onDelete return
+// promises; the list changes only after the server has confirmed, and a failure
+// (for example the 409 for an author who still has books) shows the server's message.
+function AuthorsPanel({ authors, onCreate, onDelete }) {
+  const [values, setValues] = useState(EMPTY_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [busyId, setBusyId] = useState('');
+  const [deleteError, setDeleteError] = useState(null);
+
+  const setField = (field, value) => setValues((current) => ({ ...current, [field]: value }));
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onCreate({
+        name: values.name,
+        ...(values.born.trim() === '' ? {} : { born: Number(values.born) }),
+      });
+      setValues(EMPTY_FORM);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete(author) {
+    if (!window.confirm(`Delete the author “${author.name}”?`)) return;
+    setBusyId(author.id);
+    setDeleteError(null);
+    try {
+      await onDelete(author.id);
+    } catch (err) {
+      setDeleteError(err);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  return (
+    <section className="panel authors">
+      <h2>Authors</h2>
+
+      <form className="author-form" onSubmit={handleSubmit}>
+        <label className="field">
+          <span>Name</span>
+          <input value={values.name} onChange={(e) => setField('name', e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Born (optional)</span>
+          <input
+            type="number"
+            value={values.born}
+            onChange={(e) => setField('born', e.target.value)}
+          />
+        </label>
+        <button type="submit" className="button-primary" disabled={submitting}>
+          {submitting ? 'Saving…' : 'Add author'}
+        </button>
+      </form>
+      <ErrorMessage error={error} />
+
+      {authors.length === 0 ? (
+        <p className="state-inline">No authors yet.</p>
+      ) : (
+        <ul className="author-list">
+          {authors.map((author) => (
+            <li key={author.id}>
+              <span>
+                {author.name}
+                {author.born ? ` (${author.born})` : ''}
+              </span>
+              <button
+                type="button"
+                className="button-danger"
+                onClick={() => handleDelete(author)}
+                disabled={busyId === author.id}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorMessage error={deleteError} className="item-error" />
+    </section>
+  );
+}
+
+export default AuthorsPanel;
