@@ -1,87 +1,39 @@
-// All communication with the Reading List API lives in this module.
+// All book and statistics calls of the Reading List API.
 // Components call these functions; they never build URLs or call fetch themselves.
-
-const BASE_URL = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
-
-// Shared helper for every request.
-// - sets Content-Type only when there is a body
-// - checks response.ok and turns the server's { error } into an Error
-// - returns null for 204 No Content (there is no body to parse)
-async function request(path, { method = 'GET', body, signal } = {}) {
-  if (!BASE_URL) {
-    throw new Error('VITE_API_URL is not set. Copy client/.env.example to client/.env.');
-  }
-
-  const options = { method, signal };
-  if (body !== undefined) {
-    options.headers = { 'Content-Type': 'application/json' };
-    options.body = JSON.stringify(body);
-  }
-
-  let response;
-  try {
-    response = await fetch(`${BASE_URL}${path}`, options);
-  } catch (err) {
-    // Let the caller recognise a cancelled request.
-    if (err.name === 'AbortError') throw err;
-    throw new Error(`Could not reach the server at ${BASE_URL}. Is it running?`);
-  }
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(data?.error ?? `Request failed with status ${response.status}`);
-  }
-
-  return data;
-}
-
-// Builds a query string safely: values are encoded by URLSearchParams and
-// empty values are left out.
-function toQueryString(params) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== '') {
-      search.append(key, String(value));
-    }
-  }
-  const query = search.toString();
-  return query ? `?${query}` : '';
-}
+import { request, toQueryString } from './request.js';
 
 const bookPath = (id) => `/api/books/${encodeURIComponent(id)}`;
 
-// params: { genre, read, q, sort, order, limit, page }
-export function getBooks(params = {}, signal) {
-  return request(`/api/books${toQueryString(params)}`, { signal });
+// params: { genre, read, author, tag, q, sort, order, limit, page }
+// Returns { books, total }: the page of books and the number of matching books
+// (the X-Total-Count header), which the paging controls need.
+export async function getBooks(params = {}, signal) {
+  const { data, headers } = await request(`/api/books${toQueryString(params)}`, { signal });
+  return { books: data, total: Number(headers.get('X-Total-Count') ?? data.length) };
 }
 
-export function getBook(id, signal) {
-  return request(bookPath(id), { signal });
+export async function getBook(id, signal) {
+  return (await request(bookPath(id), { signal })).data;
 }
 
-export function createBook(book) {
-  return request('/api/books', { method: 'POST', body: book });
+export async function createBook(book) {
+  return (await request('/api/books', { method: 'POST', body: book })).data;
 }
 
 // PUT: replaces the whole book.
-export function replaceBook(id, book) {
-  return request(bookPath(id), { method: 'PUT', body: book });
+export async function replaceBook(id, book) {
+  return (await request(bookPath(id), { method: 'PUT', body: book })).data;
 }
 
 // PATCH: changes only the given fields.
-export function updateBook(id, changes) {
-  return request(bookPath(id), { method: 'PATCH', body: changes });
+export async function updateBook(id, changes) {
+  return (await request(bookPath(id), { method: 'PATCH', body: changes })).data;
 }
 
-export function deleteBook(id) {
-  return request(bookPath(id), { method: 'DELETE' });
+export async function deleteBook(id) {
+  await request(bookPath(id), { method: 'DELETE' });
 }
 
-export function getStats(signal) {
-  return request('/api/stats', { signal });
+export async function getStats(signal) {
+  return (await request('/api/stats', { signal })).data;
 }
