@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import Book, { GENRES } from './models/Book.js';
 import Author from './models/Author.js';
 import './config.js'; // checks JWT_SECRET and exits before the server starts if it is weak
+import { requestLogger } from './middleware/requestLogger.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -84,6 +85,9 @@ const sendBodyError = (res) =>
 // ---------- App ----------
 
 const app = express();
+
+// First, so every request is logged, including preflights, 401s and 404s.
+app.use(requestLogger);
 
 // Only the React client's exact origin is allowed (never '*').
 // X-Total-Count and Location are exposed so the browser code may read them.
