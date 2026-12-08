@@ -90,48 +90,83 @@ No Vite proxy is used: the browser calls the API directly and the server allows 
 .
 ├─ compose.yaml            MongoDB 8, port on 127.0.0.1 only, named volume
 ├─ server/
+│   ├─ middleware/
+│   │   ├─ requestLogger.js  logs method, URL, status and time of every request (never bodies or tokens)
+│   │   ├─ validateId.js     rejects a malformed :id with 400 before any query
+│   │   └─ auth.js           requireAuth (who are you?) and requireRole (are you allowed?)
 │   ├─ models/
-│   │   ├─ Book.js         schema, validators (rating rule, tags), unique index (title + author)
+│   │   ├─ User.js         e-mail (unique), passwordHash (never selected or sent), role
+│   │   ├─ Book.js         owner + title + author unique per owner, rating rule, tags
 │   │   ├─ Author.js       schema, unique index (name)
-│   │   └─ toJSON.js       the one toJSON transform shared by both schemas
-│   ├─ server.js           connect, cors, express.json(), routes, error helper, /api 404, error middleware
-│   ├─ seed.js             npm run seed
-│   ├─ .env.example        PORT, CLIENT_ORIGIN, MONGODB_URI (placeholders)
-│   ├─ package.json        "type": "module"; start, dev and seed scripts
+│   │   └─ toJSON.js       the one toJSON transform shared by all schemas (removes passwordHash)
+│   ├─ config.js           reads and checks JWT_SECRET and JWT_EXPIRES_IN when the server starts
+│   ├─ passwords.js        bcrypt (cost 12): hash, verify, 8-to-72-byte rule, dummy hash
+│   ├─ tokens.js           signToken / verifyToken (HS256 only)
+│   ├─ server.js           connect, middleware chain, auth routes, authors, books, stats, error middleware
+│   ├─ seed.js             npm run seed (sample users, authors and books)
+│   ├─ seed-admin.js       npm run seed-admin (the administrator from .env)
+│   ├─ .env.example        placeholders for every variable
+│   ├─ package.json        "type": "module"; start, dev, seed and seed-admin scripts
 │   └─ package-lock.json
 ├─ client/
 │   ├─ src/
 │   │   ├─ api/
-│   │   │   ├─ request.js  the only fetch call; ApiError; query-string helper
+│   │   │   ├─ session.js  the only code that touches localStorage (token + user)
+│   │   │   ├─ request.js  the only fetch call; adds the token; reports a 401 once
+│   │   │   ├─ auth.js     register, login and /api/me calls
 │   │   │   ├─ books.js    books and statistics calls
-│   │   │   └─ authors.js  author calls
+│   │   │   └─ authors.js  author calls (list, create, update, delete)
+│   │   ├─ pages/          LoginPage (login and registration), BooksPage (the old App)
 │   │   ├─ components/     BookForm, BookItem, BookList, Filters, StatsPanel, AuthorsPanel, Pagination, ErrorMessage
-│   │   ├─ App.jsx         state, loading, paging, handlers
+│   │   ├─ AuthContext.jsx the session state: user, token, login, register, logout, expiry notice
+│   │   ├─ ProtectedRoute.jsx  sends visitors without a session to /login
+│   │   ├─ App.jsx         the routes
 │   │   ├─ constants.js
-│   │   └─ main.jsx
+│   │   └─ main.jsx        BrowserRouter > AuthProvider > App
 │   ├─ .env.example        VITE_API_URL
 │   └─ package.json
 ├─ .gitignore
 └─ README.md
 ```
 
+## Middleware order (server.js)
+
+Express runs middleware in the order it is registered, so the order is part of the design. Every request passes through this chain, top to bottom:
+
+| # | Middleware | Why it is exactly here |
+|---|---|---|
+| 1 | `requestLogger` | First, so even a request that is rejected later (a 401, a 404, a crash) is logged. It reads the status in the `finish` event, so it sees the final answer. It never logs bodies or the `Authorization` header. |
+| 2 | `cors(...)` | Before authentication: a browser sends the preflight `OPTIONS` request **without** the `Authorization` header, so if `requireAuth` ran first it would answer the preflight with 401 and the browser would never send the real request. (Experiment in the reasoning answers.) |
+| 3 | `express.json()` | Before the routes that read `req.body`. A malformed body becomes a clean 400 JSON error through the error middleware. |
+| 4 | public routes `POST /api/auth/register` and `/api/auth/login` | Registered **before** the `requireAuth` lines on purpose: nobody has a token yet when they log in. |
+| 5 | `requireAuth` on `/api/me`, `/api/authors`, `/api/books`, `/api/stats` | Applied to the path prefixes, so a route added later under one of them is protected without anybody having to remember it. It verifies the token, loads the user from the database and sets `req.user`. |
+| 6 | per-route `requireRole('admin')`, then `validateId` | After authentication (it needs `req.user`) and **before** `validateId`, so a user without permission gets 403 and learns nothing else about the request (not even whether the id was well formed). |
+| 7 | the route handlers | Every book query includes `owner: req.user.id`. |
+| 8 | the `/api` 404 handler | After all routes: an unknown `/api` path is a JSON 404, not Express's HTML page. |
+| 9 | the four-parameter error middleware | Last, so it catches errors from everything above. It answers 500 with a generic message and logs the details on the server. |
+
 ## API
 
-All error responses are `{ "error": "message" }`; a validation failure adds `"details": [...]`, one message per failing field.
+All error responses are `{ "error": "message" }`; a validation failure adds `"details": [...]`, one message per failing field. Every route except the two public ones needs `Authorization: Bearer <token>`; without a valid token the answer is `401` with `WWW-Authenticate: Bearer`.
 
-| Method and path | Success | Errors |
-|---|---|---|
-| `GET /api/authors`, `GET /api/authors/:id` | 200 | 400, 404 |
-| `POST /api/authors` | 201 + `Location` | 400, 409 |
-| `PATCH /api/authors/:id` | 200 | 400, 404, 409 |
-| `DELETE /api/authors/:id` | 204 | 400, 404, 409 (author still has books) |
-| `GET /api/books` (query options below) | 200 + `X-Total-Count` | 400 |
-| `GET /api/books/:id` | 200 (author populated) | 400, 404 |
-| `POST /api/books` | 201 + `Location` | 400, 409 |
-| `PUT /api/books/:id` | 200 | 400, 404, 409 |
-| `PATCH /api/books/:id` | 200 | 400, 404, 409 |
-| `DELETE /api/books/:id` | 204 | 400, 404 |
-| `GET /api/stats` | 200 | – |
+| Method and path | Who | Success | Errors |
+|---|---|---|---|
+| `POST /api/auth/register` | public | 201 (the user, never the hash) | 400, 409 (e-mail taken) |
+| `POST /api/auth/login` | public | 200 `{ token, user }` | 400, 401 (same message for a wrong password and an unknown e-mail) |
+| `GET /api/me` | any logged-in user | 200 | 401 |
+| `GET /api/authors`, `GET /api/authors/:id` | any logged-in user | 200 | 400, 401, 404 |
+| `POST /api/authors` | any logged-in user | 201 + `Location` | 400, 401, 409 |
+| `PATCH /api/authors/:id` | **admin** | 200 | 400, 401, 403, 404, 409 |
+| `DELETE /api/authors/:id` | **admin** | 204 | 400, 401, 403, 404, 409 (author still has books) |
+| `GET /api/books` (query options below) | owner only | 200 + `X-Total-Count` | 400, 401 |
+| `GET /api/books/:id` | owner only | 200 (author populated) | 400, 401, 404 |
+| `POST /api/books` | any logged-in user | 201 + `Location` | 400, 401, 409 |
+| `PUT /api/books/:id`, `PATCH /api/books/:id` | owner only | 200 | 400, 401, 404, 409 |
+| `DELETE /api/books/:id` | owner only | 204 | 400, 401, 404 |
+| `GET /api/stats` | owner only (own books) | 200 | 401 |
+| `GET /api/crash` | public | 500 (deliberate, for the error-middleware demo of Assignment 10) | – |
+
+A book that belongs to somebody else is answered with **404, not 403**: a 403 would confirm that the id exists.
 
 Query options of `GET /api/books` (they can be combined): `genre`, `read`, `author`, `tag`, `q` (case-insensitive text in the title, escaped before it becomes a regular expression), `sort` (`title`, `year`, `rating`, `createdAt`), `order` (`asc`, `desc`), `limit` (1–50, default 10) and `page` (default 1). An invalid, unknown or repeated parameter is a 400. The total number of matching books, counted before paging, is sent in `X-Total-Count` (exposed to the browser through `Access-Control-Expose-Headers`). The page and the count are requested at the same time with `Promise.all`.
 
@@ -139,11 +174,15 @@ Query options of `GET /api/books` (they can be combined): `genre`, `read`, `auth
 
 How the rules are enforced:
 
+- **Passwords**: bcrypt with cost 12 (`passwords.js`). bcrypt only reads the first **72 bytes**, so a longer password is rejected at registration (checked in bytes with `Buffer.byteLength`, not characters) instead of being silently cut. The minimum is 8 characters. The hash is stored in `passwordHash`, which is `select: false` and removed by `toJSON`, so it can neither be queried by accident nor sent.
+- **Tokens**: HS256 JWTs with the payload `{ role, sub, iat, exp }` (`sub` is the user id). `verifyToken` pins `algorithms: ['HS256']`, so a token with another algorithm (or `none`) is refused. The role in the token is only informational: `requireAuth` loads the user from the database, so the **database** decides the role and a deleted user's token stops working.
+- **Ownership**: the owner of a book is set on the server from `req.user`. A body field named `owner` is ignored (`pick()` never copies it). Every query, including the statistics aggregation (`$match` on `owner`), is filtered by the owner.
+- **Roles**: `role` is never read from a request. Registration always creates a `user`; the only way to get an administrator is `npm run seed-admin`.
 - **Schemas** hold every field rule (types, `required`, `min`/`max` through custom validators, `minLength`, `maxLength`, `enum`, defaults, the rating rule, at most 5 tags of 1–20 characters). The routes do not repeat them.
 - **PATCH and PUT** use find → change → `save()` so Mongoose validates the whole book. A `pre('validate')` hook marks `rating` as modified when `read` changed, because Mongoose only validates changed paths: this makes `PATCH {"read": false}` fail while the book still has a rating.
-- **Errors**: `route()` wraps every handler and calls one helper, `translateDbError`: `ValidationError` → 400, `CastError` → 400, duplicate key `11000` → 409. Anything else goes to the four-parameter error middleware (500 with `{ "error": "Something went wrong" }`, logged on the server).
-- **Duplicates** are never searched for: the unique index `title + author` (collation `en`, strength 2, so the title is compared case-insensitively) makes the database answer with code 11000.
-- **Integrity**: deleting an author who still has books is a 409, checked in the route with `Book.countDocuments`.
+- **Errors**: `route()` wraps every handler and calls one helper, `translateDbError`: `ValidationError` → 400, `CastError` → 400, duplicate key `11000` → 409 (the message depends on which index failed: e-mail, author name or book). Anything else goes to the four-parameter error middleware (500 with `{ "error": "Something went wrong" }`, logged on the server).
+- **Duplicates** are never searched for: the unique indexes make the database answer with code 11000. Books are unique per `owner + title + author` (collation `en`, strength 2, so the title is compared case-insensitively); two users may therefore own the same book. E-mails are stored trimmed and lower-case under a unique index.
+- **Integrity**: deleting an author who still has books (of any user) is a 409, checked in the route with `Book.countDocuments`.
 - **CORS** uses the single `CLIENT_ORIGIN`, and `express.json()` is registered before the routes.
 
 ## Testing evidence (curl)
