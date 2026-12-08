@@ -326,6 +326,19 @@ h2 {
   gap: 0.75rem;
 }
 
+.author-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.author-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+}
+
 .pagination {
   display: flex;
   justify-content: center;

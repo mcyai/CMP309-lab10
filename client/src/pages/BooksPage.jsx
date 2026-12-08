@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createAuthor, deleteAuthor, getAuthors } from '../api/authors.js';
+import { createAuthor, deleteAuthor, getAuthors, updateAuthor } from '../api/authors.js';
 import { createBook, deleteBook, getBooks, replaceBook, updateBook } from '../api/books.js';
 import AuthorsPanel from '../components/AuthorsPanel.jsx';
 import BookForm from '../components/BookForm.jsx';
@@ -110,6 +110,11 @@ function BooksPage() {
     setAuthorsKey((key) => key + 1);
   }
 
+  async function handleUpdateAuthor(id, changes) {
+    await updateAuthor(id, changes); // 400, 403 and 409 are shown by AuthorsPanel
+    setAuthorsKey((key) => key + 1);
+  }
+
   async function handleDeleteAuthor(id) {
     await deleteAuthor(id); // a 409 (the author still has books) is shown by AuthorsPanel
     if (filters.author === id) changeFilters({ ...filters, author: '' });
@@ -136,6 +141,7 @@ function BooksPage() {
         authors={authors}
         isAdmin={user.role === 'admin'}
         onCreate={handleCreateAuthor}
+        onUpdate={handleUpdateAuthor}
         onDelete={handleDeleteAuthor}
       />
 
