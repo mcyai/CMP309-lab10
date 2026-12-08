@@ -1,12 +1,12 @@
-# Assignment 10 – Reading List with MongoDB
+# Assignment 11 – Reading List with accounts, JWT and roles
 
-A full-stack Reading List application:
+A full-stack Reading List application where every person has an account:
 
-- **server/**: a REST API written with Node.js, Express 5 and Mongoose. Books and authors are stored in MongoDB, so they survive a restart.
-- **client/**: a React application, built with Vite, that talks to the API through a dedicated API module.
+- **server/**: a REST API written with Node.js, Express 5 and Mongoose. People register and log in; passwords are stored as bcrypt hashes and a login returns a signed JWT that the client sends in the `Authorization: Bearer` header. Every user sees and changes **only their own books**. Authors are shared: any logged-in user can list and add them, only an administrator can edit or delete them.
+- **client/**: a React application, built with Vite, with a login and registration page, a session kept in `localStorage`, a protected route, automatic handling of a `401`, and buttons that depend on the role.
 - **compose.yaml**: runs MongoDB locally with Docker Compose.
 
-This project continues the Assignment 9 repository (the last commit of that assignment is tagged `assignment9-final`). The in-memory `booksStore.js` and `validate.js` were removed: their work now belongs to the Mongoose models and the routes.
+This project continues the Assignment 10 repository (the last commit of that assignment is tagged `assignment10-final`); everything Assignment 10 built (filters, paging, statistics, validation, error handling) still works, now behind the login.
 
 ## Requirements
 
@@ -24,7 +24,7 @@ Three parts, in this order. Use one terminal for each of the last two.
 docker compose up -d      # from the repository root
 ```
 
-That is all a classmate needs. The service is named `mongo`, the container `readinglist-mongo`, and the data lives in the named volume `readinglist_mongo-data`.
+The service is named `mongo`, the container `readinglist-mongo`, and the data lives in the named volume `readinglist_mongo-data`.
 Stop it with `docker compose down` (data is kept) or `docker compose down -v` (data is deleted).
 
 ### 2. Server (http://localhost:3000)
@@ -32,20 +32,38 @@ Stop it with `docker compose down` (data is kept) or `docker compose down -v` (d
 ```bash
 cd server
 npm install
-cp .env.example .env     # then edit the values if you need other ones
-npm run seed             # empties authors and books, then inserts sample data
+cp .env.example .env     # then edit the values (see the table below)
+npm run seed             # empties users, authors and books, then inserts sample data
+npm run seed-admin       # creates (or replaces) the administrator named in .env
 npm start                # node --env-file=.env server.js
 # or: npm run dev        # node --env-file=.env --watch server.js
 ```
 
-| Variable (in `server/.env`) | Default | Meaning |
+`npm run seed` empties the `users` collection too, so run `npm run seed-admin` **after** it, every time.
+
+| Variable (in `server/.env`) | Example | Meaning |
 |---|---|---|
 | `PORT` | `3000` | Port the API listens on |
 | `CLIENT_ORIGIN` | `http://localhost:5173` | The only origin CORS allows (never `*`) |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/readinglist` | MongoDB connection string |
+| `JWT_SECRET` | 48 random bytes, base64url | Key that signs and checks every token. At least 32 characters: the server prints a message and exits with code 1 if it is missing or shorter. Never commit it. |
+| `JWT_EXPIRES_IN` | `1h` | Lifetime of a token (a number means seconds; a string such as `1h` or `7d` is also accepted) |
+| `SEED_PASSWORD` | your own value | Password given to the sample accounts `npm run seed` creates (8 to 72 bytes) |
+| `ADMIN_EMAIL` | `admin@example.com` | E-mail of the administrator `npm run seed-admin` creates |
+| `ADMIN_PASSWORD` | your own value | Password of that administrator (8 to 72 bytes) |
 | `MONGOOSE_DEBUG` | unset | Set to `true` to print every query Mongoose sends |
 
-The server connects to MongoDB **before** it listens. If the connection fails it prints a clear message and exits with code 1 (`serverSelectionTimeoutMS` is 3 seconds). `Model.init()` runs before the first request so the unique indexes exist.
+Generate a secret with:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+`.env.example` contains only placeholders; the real `.env` is listed in `.gitignore` and was never committed.
+
+**Accounts created by `npm run seed`** (all with the password from `SEED_PASSWORD`): `ada@example.com` and `grace@example.com` (role `user`; both own a book called "1984", which is allowed because a title is unique per owner) and `admin@example.com` (role `admin`). `npm run seed-admin` adds the administrator from `ADMIN_EMAIL`, whose role can never be set through the API.
+
+The server connects to MongoDB **before** it listens. If the connection fails it prints a clear message and exits with code 1 (`serverSelectionTimeoutMS` is 3 seconds). Before the first request it also runs `Book.syncIndexes()`, `Author.init()` and `User.init()`, so the unique indexes exist (and the old title-and-author index of Assignment 10 is replaced by the per-owner one).
 
 If Docker is not available, a free MongoDB Atlas cluster can be used instead: only `MONGODB_URI` in your own `.env` changes (never commit it, it contains a password). This project was tested with the Docker setup.
 
@@ -61,6 +79,8 @@ npm run dev
 | Variable (in `client/.env`) | Example | Meaning |
 |---|---|---|
 | `VITE_API_URL` | `http://localhost:3000` | Base URL of the API |
+
+Open http://localhost:5173: you land on the login page. Log in as `ada@example.com` (or register a new account), and you see only that account's books.
 
 No Vite proxy is used: the browser calls the API directly and the server allows the client origin with CORS. `.env` files and `node_modules` are not committed (see `.gitignore`).
 
