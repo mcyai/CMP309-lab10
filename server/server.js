@@ -3,9 +3,19 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import Book, { GENRES } from './models/Book.js';
 import Author from './models/Author.js';
+import User from './models/User.js';
 import './config.js'; // checks JWT_SECRET and exits before the server starts if it is weak
+import { signToken } from './tokens.js';
+import {
+  checkNewPassword,
+  hashPassword,
+  verifyPassword,
+  DUMMY_HASH,
+  MAX_PASSWORD_BYTES,
+} from './passwords.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { validateId, isValidId } from './middleware/validateId.js';
+import { requireAuth } from './middleware/auth.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -33,10 +43,13 @@ function translateDbError(err) {
   }
   if (err.code === 11000) {
     // keyPattern names the fields of the unique index that was violated.
+    const fields = err.keyPattern ?? {};
     const message =
-      'title' in (err.keyPattern ?? {})
-        ? 'A book with this title and author already exists'
-        : 'An author with this name already exists';
+      'email' in fields
+        ? 'An account with this e-mail already exists'
+        : 'title' in fields
+          ? 'A book with this title and author already exists'
+          : 'An author with this name already exists';
     return { status: 409, body: { error: message } };
   }
   return null;
@@ -90,6 +103,68 @@ app.use(cors({ origin: CLIENT_ORIGIN, exposedHeaders: ['X-Total-Count', 'Locatio
 
 // Parse JSON request bodies. Must be registered before the routes.
 app.use(express.json());
+
+// ---------- Authentication (public routes: registered before any requireAuth line) ----------
+
+// Registration always creates a normal user. Only e-mail and password are read from the
+// body, so a "role" (or anything else) sent by the client is ignored.
+app.post('/api/auth/register', route(async (req, res) => {
+  if (!isPlainObject(req.body)) return sendBodyError(res);
+  const { email, password } = req.body;
+
+  const details = [];
+  if (typeof email !== 'string') {
+    details.push('"email" must be a string');
+  } else {
+    // Let the User schema judge the e-mail now, so the slow hash is not wasted on a bad request.
+    try {
+      await new User({ email, passwordHash: 'unchecked' }).validate();
+    } catch (err) {
+      if (!(err instanceof mongoose.Error.ValidationError)) throw err;
+      if (err.errors.email) details.push(err.errors.email.message);
+    }
+  }
+  const passwordError = checkNewPassword(password);
+  if (passwordError) details.push(passwordError);
+  if (details.length > 0) {
+    return res.status(400).json({ error: 'Validation failed', details });
+  }
+
+  // A duplicate e-mail is rejected by the unique index (code 11000), not by a search first.
+  const user = await User.create({ email, passwordHash: await hashPassword(password) });
+  res.status(201).json(user);
+}));
+
+const sendLoginFailure = (res) =>
+  res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: 'Invalid e-mail or password' });
+
+app.post('/api/auth/login', route(async (req, res) => {
+  if (!isPlainObject(req.body)) return sendBodyError(res);
+  const { email, password } = req.body;
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: '"email" and "password" must be strings' });
+  }
+
+  // passwordHash is excluded from queries by default; this route asks for it explicitly.
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
+
+  // Always run one bcrypt comparison, against a dummy hash when the e-mail is unknown, so an
+  // unknown e-mail and a wrong password take the same time and give the same answer.
+  const matches = await verifyPassword(password, user ? user.passwordHash : DUMMY_HASH);
+  // bcrypt ignores everything after 72 bytes; such a password could not have been registered.
+  const tooLong = Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES;
+  if (!user || !matches || tooLong) return sendLoginFailure(res);
+
+  res.json({ token: signToken(user), user });
+}));
+
+// From here on routes need a valid token. requireAuth is applied to path prefixes, so a
+// route added under a protected prefix later is protected without remembering anything.
+app.use('/api/me', requireAuth);
+
+app.get('/api/me', (req, res) => {
+  res.json(req.user);
+});
 
 // ---------- Authors ----------
 
@@ -378,7 +453,7 @@ app.use((err, req, res, next) => {
 try {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 });
   // Make sure the unique indexes exist before the first request is accepted.
-  await Promise.all([Book.init(), Author.init()]);
+  await Promise.all([Book.init(), Author.init(), User.init()]);
 } catch (err) {
   console.error(`Could not connect to MongoDB (${err.message}).`);
   console.error('Is the database running? Try: docker compose up -d');
