@@ -15,7 +15,7 @@ import {
 } from './passwords.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { validateId, isValidId } from './middleware/validateId.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAuth, requireRole } from './middleware/auth.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -161,6 +161,7 @@ app.post('/api/auth/login', route(async (req, res) => {
 // From here on routes need a valid token. requireAuth is applied to path prefixes, so a
 // route added under a protected prefix later is protected without remembering anything.
 app.use('/api/me', requireAuth);
+app.use('/api/authors', requireAuth);
 app.use('/api/books', requireAuth);
 app.use('/api/stats', requireAuth);
 
@@ -190,8 +191,11 @@ app.post('/api/authors', route(async (req, res) => {
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 }));
 
+// Authors are shared by all users: any logged-in user may list and add them, but changing
+// or deleting one is for administrators only. The role check comes before the id check,
+// so a user without permission learns nothing else about the request.
 // PATCH: find -> change -> save(), so the whole author is validated by Mongoose.
-app.patch('/api/authors/:id', validateId, route(async (req, res) => {
+app.patch('/api/authors/:id', requireRole('admin'), validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
   const author = await Author.findById(req.params.id);
@@ -205,7 +209,7 @@ app.patch('/api/authors/:id', validateId, route(async (req, res) => {
 }));
 
 // Referential integrity is protected here: MongoDB would happily delete the author.
-app.delete('/api/authors/:id', validateId, route(async (req, res) => {
+app.delete('/api/authors/:id', requireRole('admin'), validateId, route(async (req, res) => {
   const author = await Author.findById(req.params.id);
   if (!author) {
     return res.status(404).json({ error: `Author with id ${req.params.id} not found` });
