@@ -3,10 +3,13 @@ import ErrorMessage from './ErrorMessage.jsx';
 
 const EMPTY_FORM = { name: '', born: '' };
 
-// Lists the authors, adds a new one and deletes one. onCreate and onDelete return
-// promises; the list changes only after the server has confirmed, and a failure
-// (for example the 409 for an author who still has books) shows the server's message.
-function AuthorsPanel({ authors, onCreate, onDelete }) {
+// Lists the authors, adds a new one and (for administrators) deletes one. onCreate and
+// onDelete return promises; the list changes only after the server has confirmed, and a
+// failure shows the server's message: the 409 for an author who still has books, or the 403
+// if a request is sent without the right role.
+// isAdmin only decides which buttons are shown. The server enforces the rule: hiding a
+// button protects nothing by itself.
+function AuthorsPanel({ authors, isAdmin, onCreate, onDelete }) {
   const [values, setValues] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -78,14 +81,16 @@ function AuthorsPanel({ authors, onCreate, onDelete }) {
                 {author.name}
                 {author.born ? ` (${author.born})` : ''}
               </span>
-              <button
-                type="button"
-                className="button-danger"
-                onClick={() => handleDelete(author)}
-                disabled={busyId === author.id}
-              >
-                Delete
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="button-danger"
+                  onClick={() => handleDelete(author)}
+                  disabled={busyId === author.id}
+                >
+                  Delete
+                </button>
+              )}
             </li>
           ))}
         </ul>

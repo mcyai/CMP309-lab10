@@ -132,7 +132,12 @@ function BooksPage() {
 
       <StatsPanel reloadKey={reloadKey} />
 
-      <AuthorsPanel authors={authors} onCreate={handleCreateAuthor} onDelete={handleDeleteAuthor} />
+      <AuthorsPanel
+        authors={authors}
+        isAdmin={user.role === 'admin'}
+        onCreate={handleCreateAuthor}
+        onDelete={handleDeleteAuthor}
+      />
 
       {editingBook ? (
         <BookForm
