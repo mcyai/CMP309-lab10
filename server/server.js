@@ -161,6 +161,8 @@ app.post('/api/auth/login', route(async (req, res) => {
 // From here on routes need a valid token. requireAuth is applied to path prefixes, so a
 // route added under a protected prefix later is protected without remembering anything.
 app.use('/api/me', requireAuth);
+app.use('/api/books', requireAuth);
+app.use('/api/stats', requireAuth);
 
 app.get('/api/me', (req, res) => {
   res.json(req.user);
@@ -174,7 +176,6 @@ app.get('/api/authors', route(async (req, res) => {
 }));
 
 app.get('/api/authors/:id', validateId, route(async (req, res) => {
-
   const author = await Author.findById(req.params.id);
   if (!author) {
     return res.status(404).json({ error: `Author with id ${req.params.id} not found` });
@@ -205,7 +206,6 @@ app.patch('/api/authors/:id', validateId, route(async (req, res) => {
 
 // Referential integrity is protected here: MongoDB would happily delete the author.
 app.delete('/api/authors/:id', validateId, route(async (req, res) => {
-
   const author = await Author.findById(req.params.id);
   if (!author) {
     return res.status(404).json({ error: `Author with id ${req.params.id} not found` });
@@ -224,10 +224,13 @@ app.delete('/api/authors/:id', validateId, route(async (req, res) => {
 
 // ---------- Statistics ----------
 
-// Computed from the database on every request with the aggregation pipeline.
+// Computed from the database on every request with the aggregation pipeline, from the
+// caller's own books only. aggregate() does not cast values, so the owner is already an ObjectId.
 app.get('/api/stats', route(async (req, res) => {
+  const mine = { $match: { owner: req.user._id } };
   const [totals, genres] = await Promise.all([
     Book.aggregate([
+      mine,
       {
         $group: {
           _id: null,
@@ -237,7 +240,7 @@ app.get('/api/stats', route(async (req, res) => {
         },
       },
     ]),
-    Book.aggregate([{ $group: { _id: '$genre', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    Book.aggregate([mine, { $group: { _id: '$genre', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
   ]);
 
   const { total = 0, read = 0, averageRating = null } = totals[0] ?? {};
@@ -252,6 +255,10 @@ app.get('/api/stats', route(async (req, res) => {
 }));
 
 // ---------- Books ----------
+
+// A book that does not exist and a book owned by someone else must be indistinguishable
+// (both 404), otherwise a user could probe which ids exist.
+const ownBook = (req) => ({ _id: req.params.id, owner: req.user._id });
 
 const QUERY_PARAMS = ['genre', 'read', 'author', 'tag', 'q', 'sort', 'order', 'limit', 'page'];
 const SORT_FIELDS = ['title', 'year', 'rating', 'createdAt'];
@@ -317,23 +324,25 @@ app.get('/api/books', route(async (req, res) => {
     return res.status(400).json({ error: options.error });
   }
 
+  // Every book query starts from the owner: users only ever see their own books.
+  const filter = { ...options.filter, owner: req.user._id };
+
   // The page and the total number of matching books are requested at the same time.
   const [books, total] = await Promise.all([
-    Book.find(options.filter)
+    Book.find(filter)
       .collation({ locale: 'en', strength: 2 })
       .sort(options.sort)
       .skip((options.page - 1) * options.limit)
       .limit(options.limit)
       .populate('author', 'name'),
-    Book.countDocuments(options.filter),
+    Book.countDocuments(filter),
   ]);
 
   res.set('X-Total-Count', String(total)).json(books);
 }));
 
 app.get('/api/books/:id', validateId, route(async (req, res) => {
-
-  const book = await Book.findById(req.params.id).populate('author', 'name');
+  const book = await Book.findOne(ownBook(req)).populate('author', 'name');
   if (!book) {
     return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
   }
@@ -349,7 +358,9 @@ app.post('/api/books', route(async (req, res) => {
     if (authorError) return res.status(400).json({ error: authorError });
   }
 
-  const book = await Book.create(data);
+  // The owner is the authenticated user. An "owner" in the body is not in BOOK_FIELDS, so it
+  // is ignored here, and PUT and PATCH cannot change it either.
+  const book = await Book.create({ ...data, owner: req.user._id });
   await book.populate('author', 'name');
   res.status(201).location(`/api/books/${book.id}`).json(book);
 }));
@@ -358,7 +369,7 @@ app.post('/api/books', route(async (req, res) => {
 app.put('/api/books/:id', validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
-  const book = await Book.findById(req.params.id);
+  const book = await Book.findOne(ownBook(req));
   if (!book) {
     return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
   }
@@ -387,7 +398,7 @@ app.put('/api/books/:id', validateId, route(async (req, res) => {
 app.patch('/api/books/:id', validateId, route(async (req, res) => {
   if (!isPlainObject(req.body)) return sendBodyError(res);
 
-  const book = await Book.findById(req.params.id);
+  const book = await Book.findOne(ownBook(req));
   if (!book) {
     return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
   }
@@ -405,8 +416,7 @@ app.patch('/api/books/:id', validateId, route(async (req, res) => {
 }));
 
 app.delete('/api/books/:id', validateId, route(async (req, res) => {
-
-  const book = await Book.findByIdAndDelete(req.params.id);
+  const book = await Book.findOneAndDelete(ownBook(req));
   if (!book) {
     return res.status(404).json({ error: `Book with id ${req.params.id} not found` });
   }
@@ -452,8 +462,10 @@ app.use((err, req, res, next) => {
 
 try {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 3000 });
-  // Make sure the unique indexes exist before the first request is accepted.
-  await Promise.all([Book.init(), Author.init(), User.init()]);
+  // Make sure the unique indexes exist before the first request is accepted. For books,
+  // syncIndexes() also drops the old title+author index, which would still stop two users
+  // from owning the same book.
+  await Promise.all([Book.syncIndexes(), Author.init(), User.init()]);
 } catch (err) {
   console.error(`Could not connect to MongoDB (${err.message}).`);
   console.error('Is the database running? Try: docker compose up -d');
